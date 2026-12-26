@@ -159,7 +159,8 @@ RSpec.describe 'HAR' do
         resources_dir = File.join(dir, 'har-resources')
 
         with_context do |context|
-          context.tracing.start_har(har_path, content: 'attach', resourcesDir: resources_dir)
+          # Relative paths resolve against the current directory.
+          Dir.chdir(dir) { context.tracing.start_har('tracing.har', content: 'attach', resourcesDir: 'har-resources') }
           page = context.new_page
           page.goto("#{server_prefix}/one-style.html")
           context.tracing.stop_har
