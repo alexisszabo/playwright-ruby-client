@@ -83,6 +83,7 @@ module Playwright
         return
       end
 
+      file_path = PathUtils.absolute_path(file_path)
       is_local = !@connection.remote?
       if is_local
         unless local_utils
