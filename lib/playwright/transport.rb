@@ -2,6 +2,7 @@
 
 require 'json'
 require 'open3'
+require 'socket'
 require "stringio"
 
 module Playwright
@@ -43,12 +44,18 @@ module Playwright
       Thread.handle_interrupt(Object => :never) do
         @mutex.synchronize { @stdin.write(frame) } # write UTF-8 in binary mode as byte stream
       end
-    rescue Errno::EPIPE, IOError
+    rescue Errno::EPIPE, Errno::ECONNRESET, Errno::ENOTCONN, IOError
       raise AlreadyDisconnectedError.new('send_message failed')
     end
 
     # Terminate playwright-cli driver.
+    #
+    # The driver exits when its stdin reaches EOF. A process forked while the driver is
+    # running holds a copy of our end of that stdin, so closing ours is not enough.
+    # `close_write` shuts the socket down for every copy, so a forked process must not
+    # call it: that would stop the driver of the process that started it.
     def stop
+      @stdin.close_write if @pid == Process.pid && !@stdin.closed?
       [@stdin, @stdout, @stderr].each { |io| io.close unless io.closed? }
       @thread&.join
     end
@@ -57,7 +64,8 @@ module Playwright
     #
     # @note This method blocks until playwright-cli exited. Consider using Thread or Future.
     def async_run
-      @stdin, @stdout, @stderr, @thread = run_driver_with_open3
+      @pid = Process.pid
+      @stdin, @stdout, @stderr, @thread = run_driver
       @stdin.binmode  # Ensure Strings are written 1:1 without encoding conversion, necessary for integer values
 
       Thread.new { handle_stdout }
@@ -65,6 +73,27 @@ module Playwright
     end
 
     private
+
+    def run_driver
+      Process.respond_to?(:fork) ? run_driver_with_socket : run_driver_with_open3
+    end
+
+    # Same as Open3.popen3, except that stdin is a socket. See #stop for the reason.
+    def run_driver_with_socket
+      driver_stdin, stdin = UNIXSocket.pair
+      # As large as a pipe's buffer. macOS defaults to 8 KB, which slows large messages.
+      stdin.setsockopt(:SOCKET, :SNDBUF, 65_536)
+      stdout, driver_stdout = IO.pipe
+      stderr, driver_stderr = IO.pipe
+      pid = Process.spawn(
+        @env,
+        "#{@driver_executable_path} run-driver",
+        in: driver_stdin, out: driver_stdout, err: driver_stderr, pgroup: true
+      )
+      [stdin, stdout, stderr, Process.detach(pid)]
+    ensure
+      [driver_stdin, driver_stdout, driver_stderr].compact.each(&:close)
+    end
 
     def run_driver_with_open3
       Open3.popen3(@env, "#{@driver_executable_path} run-driver", { pgroup: true })
