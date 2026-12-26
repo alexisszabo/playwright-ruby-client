@@ -344,6 +344,13 @@ RSpec.describe 'tracing snapshots and failure recovery', sinatra: true do
     end
   end
 
+  # WebKit can finish navigation before the trace recorder saves the response bodies.
+  def wait_for_trace_resources(traces_dir, count)
+    Timeout.timeout(5) do
+      sleep 0.01 until Dir.glob('resources/*.{html,css}', base: traces_dir).size >= count
+    end
+  end
+
   # https://github.com/microsoft/playwright/blob/v1.65.1/tests/library/tracing.spec.ts
   # Uses a relative path, as this test does since v1.66.0.
   it 'should respect tracesDir and name' do
@@ -358,11 +365,13 @@ RSpec.describe 'tracing snapshots and failure recovery', sinatra: true do
 
         context.tracing.start(name: 'name1', snapshots: true)
         page.goto("#{server_prefix}/one-style.html")
+        wait_for_trace_resources(traces_dir, 2)
         context.tracing.stop_chunk(path: File.join(dir, 'trace1.zip'))
         expect(Dir.children(traces_dir)).to include('name1.trace', 'name1.network')
 
         context.tracing.start_chunk(name: 'name2')
         page.goto("#{server_prefix}/har.html")
+        wait_for_trace_resources(traces_dir, 3)
         context.tracing.stop(path: File.join(dir, 'trace2.zip'))
         expect(Dir.children(traces_dir)).to include('name2.trace', 'name2.network')
       ensure
