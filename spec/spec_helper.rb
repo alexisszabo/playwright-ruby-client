@@ -167,7 +167,6 @@ RSpec.configure do |config|
   class WsApp
     KEEPALIVE_TIME = 15 # in seconds
 
-    # WebSocket::Driver handles the protocol. Puma's request thread handles the I/O.
     Connection = Struct.new(:env, :io) do
       def url
         "ws://#{env['HTTP_HOST']}#{env['PATH_INFO']}"
@@ -218,7 +217,9 @@ RSpec.configure do |config|
       return @app.call(env) unless env['PATH_INFO'] == '/ws' && WebSocket::Driver.websocket?(env)
 
       env['rack.hijack'].call
-      Connection.new(env, env.fetch('rack.hijack_io')).run
+      connection = Connection.new(env, env.fetch('rack.hijack_io'))
+      # Keep long-lived WebSockets out of Puma's request thread pool.
+      Thread.new { connection.run }
       [-1, {}, []]
     end
   end
