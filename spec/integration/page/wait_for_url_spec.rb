@@ -141,4 +141,21 @@ RSpec.describe 'Page#wait_for_url' do
       Timeout.timeout(1) { frame.wait_for_url('**/grid.html') }
     end
   end
+
+  # Not ported from upstream. In Ruby, events arrive on another thread,
+  # so the navigation can finish before wait_for_url starts listening for it.
+  it 'should work when the navigation finishes right after the current URL is checked', sinatra: true do
+    with_page do |page|
+      page.goto(server_empty_page)
+      grid_url = "#{server_prefix}/grid.html"
+      navigate_after_first_check = Class.new(Regexp) do
+        define_method(:match?) do |url|
+          super(url).tap { |matched| page.goto(grid_url) unless matched }
+        end
+      end
+
+      page.wait_for_url(navigate_after_first_check.new('grid\.html'), timeout: 2000)
+      expect(page.url).to eq(grid_url)
+    end
+  end
 end

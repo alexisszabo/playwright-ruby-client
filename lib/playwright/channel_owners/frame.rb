@@ -105,6 +105,11 @@ module Playwright
     end
 
     def expect_navigation(timeout: nil, url: nil, waitUntil: nil, &block)
+      wait_for_navigation(timeout: timeout, url: url, waitUntil: waitUntil) { block&.call }
+    end
+
+    # Yields the waiter once it is listening for navigations.
+    private def wait_for_navigation(timeout:, url:, waitUntil:)
       option_wait_until = waitUntil || 'load'
       option_timeout = _navigation_timeout(timeout)
       time_start = Time.now
@@ -130,7 +135,7 @@ module Playwright
 
       waiter.wait_for_event(@event_emitter, 'navigated', predicate: predicate)
 
-      block&.call
+      yield waiter
 
       event = waiter.result.value!
       if event['error']
@@ -154,7 +159,10 @@ module Playwright
       if matcher.match?(@url)
         wait_for_load_state(state: waitUntil, timeout: timeout)
       else
-        expect_navigation(timeout: timeout, url: url, waitUntil: waitUntil)
+        wait_for_navigation(timeout: timeout, url: url, waitUntil: waitUntil) do |waiter|
+          # Events arrive on another thread, so the frame may have reached the URL during setup.
+          waiter.force_fulfill('url' => @url) if matcher.match?(@url)
+        end
       end
     end
 
