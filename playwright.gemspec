@@ -42,7 +42,6 @@ Gem::Specification.new do |spec|
   spec.add_development_dependency 'bundler'
   spec.add_development_dependency 'chunky_png'
   spec.add_development_dependency 'dry-inflector'
-  spec.add_development_dependency 'faye-websocket'
   spec.add_development_dependency 'pry-byebug'
   spec.add_development_dependency 'ostruct'
   spec.add_development_dependency 'puma'
@@ -51,4 +50,5 @@ Gem::Specification.new do |spec|
   spec.add_development_dependency 'rspec'
   spec.add_development_dependency 'rubocop-rspec'
   spec.add_development_dependency 'sinatra'
+  spec.add_development_dependency 'websocket-driver'
 end

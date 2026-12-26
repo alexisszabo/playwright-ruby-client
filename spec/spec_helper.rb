@@ -164,48 +164,62 @@ RSpec.configure do |config|
   end
   config.include(test_with_sinatra, sinatra: true)
 
-  # ref: https://devcenter.heroku.com/articles/ruby-websockets
   class WsApp
     KEEPALIVE_TIME = 15 # in seconds
+
+    # WebSocket::Driver handles the protocol. Puma's request thread handles the I/O.
+    Connection = Struct.new(:env, :io) do
+      def url
+        "ws://#{env['HTTP_HOST']}#{env['PATH_INFO']}"
+      end
+
+      def write(data)
+        io.write(data)
+      end
+
+      def run
+        ws = WebSocket::Driver.rack(self)
+        ws.on(:open) { ws.text('incoming') }
+        ws.on(:message) do |event|
+          case event.data
+          when 'echo-bin'
+            ws.binary([4, 2])
+            ws.close
+          when 'echo-text'
+            ws.text('text')
+            ws.close
+          when 'close'
+            ws.close
+          end
+        end
+
+        ws.start
+        until ws.state == :closed
+          if IO.select([io], nil, nil, KEEPALIVE_TIME)
+            ws.parse(io.readpartial(16_384))
+          elsif ws.state == :closing
+            break
+          else
+            ws.ping
+          end
+        end
+      rescue EOFError, Errno::ECONNRESET, Errno::EPIPE
+        # The browser can close the page without a WebSocket closing handshake.
+      ensure
+        io.close unless io.closed?
+      end
+    end
 
     def initialize(app)
       @app = app
     end
 
     def call(env)
-      # require here for avoiding Windows CI failure in example spec.
-      require 'faye/websocket'
-      if Faye::WebSocket.websocket?(env) && env['PATH_INFO'] == '/ws'
-        ws = Faye::WebSocket.new(env, nil, { ping: KEEPALIVE_TIME })
+      return @app.call(env) unless env['PATH_INFO'] == '/ws' && WebSocket::Driver.websocket?(env)
 
-        ws.on(:open) do |event|
-          ws.send('incoming')
-        end
-
-        ws.on(:message) do |event|
-          case event.data
-          when 'echo-bin'
-            ws.send([4, 2])
-            ws.close
-          when 'echo-text'
-            ws.send('text')
-            ws.close
-          when 'close'
-            ws.close
-          else
-            puts "[WebSocket#on_message] message=#{event.data}"
-          end
-        end
-
-        ws.on(:close) do |event|
-          ws = nil
-        end
-
-        # Return async Rack response
-        ws.rack_response
-      else
-        @app.call(env)
-      end
+      env['rack.hijack'].call
+      Connection.new(env, env.fetch('rack.hijack_io')).run
+      [-1, {}, []]
     end
   end
 
@@ -232,7 +246,7 @@ RSpec.configure do |config|
     require 'sinatra/base'
     if example.metadata[:web_socket]
       # Preload to avoid first-connection flake on WebSocket tests.
-      require 'faye/websocket'
+      require 'websocket/driver'
     end
 
     sinatra_app = Class.new(Sinatra::Base) do
