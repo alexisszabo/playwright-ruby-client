@@ -1,7 +1,15 @@
 module Playwright
+  # Only for callbacks that can finish without waiting for a driver reply.
+  class InlineCallback < Proc; end
+  private_constant :InlineCallback
+
   class EventEmitterCallback
     def initialize(callback_proc)
       @proc = callback_proc
+    end
+
+    def inline?
+      @proc.is_a?(InlineCallback)
     end
 
     def call(*args)

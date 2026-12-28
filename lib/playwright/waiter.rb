@@ -94,6 +94,7 @@ module Playwright
           reject(err)
         end
       }
+      listener = InlineCallback.new(&listener) if predicate.is_a?(InlineCallback)
       register_listener(emitter, event, listener)
 
       self

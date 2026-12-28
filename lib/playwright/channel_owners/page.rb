@@ -211,7 +211,7 @@ module Playwright
         Events::Page::Response,
       ].freeze
 
-      if should_callback_async.include?(event)
+      if should_callback_async.include?(event) && !callback.inline?
         Concurrent::Promises.future { super }
       else
         super
@@ -1116,8 +1116,9 @@ module Playwright
       predicate =
         case urlOrPredicate
         when String, Regexp
+          # The event already contains the URL. User predicates may need the reader for further driver calls.
           url_matcher = UrlMatcher.new(urlOrPredicate, base_url: @browser_context.send(:base_url))
-          -> (req){ url_matcher.match?(req.url) }
+          InlineCallback.new { |response| url_matcher.match?(response.url) }
         when Proc
           urlOrPredicate
         else
